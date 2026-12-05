@@ -39,6 +39,9 @@ ctest --test-dir build -C Release --output-on-failure
 
 # 3. Query Top-5 nearest vectors (probing 2 nearest clusters)
 ./build/Release/vsearch.exe query -i index.bin -q "10.5,-3.2,8.1,0.4" -k 5 -p 2
+
+# 4. Benchmark IVF vs brute-force (latency, speedup, Recall@K)
+./build/Release/vsearch.exe benchmark -i index.bin -n 100 -k 10 -p 1 2 4 8
 ```
 
 Run `./build/Release/vsearch.exe --help` (or `<subcommand> --help`) for all options.

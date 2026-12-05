@@ -5,9 +5,12 @@
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
+#include <iomanip>
 #include <iostream>
+#include <random>
 #include <sstream>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 namespace {
@@ -24,6 +27,113 @@ std::expected<std::vector<float>, std::string> parse_vector(std::string s) {
         return std::unexpected("Failed to parse query vector");
     }
     return vec;
+}
+
+std::vector<std::vector<float>> sample_queries(const vs::MappedIvfIndex &index, std::uint32_t count,
+                                               std::uint32_t seed) {
+    const auto &hdr = index.header();
+    std::mt19937 rng(seed);
+    std::uniform_int_distribution<std::uint32_t> idx_dist(0, hdr.num_vectors - 1);
+    std::normal_distribution<float> noise(0.0f, 1.0f);
+
+    std::vector<std::vector<float>> queries(count, std::vector<float>(hdr.dim));
+    for (auto &q : queries) {
+        auto base = index.raw_vector(idx_dist(rng));
+        for (std::uint32_t d = 0; d < hdr.dim; ++d) {
+            q[d] = base[d] + noise(rng);
+        }
+    }
+    return queries;
+}
+
+std::size_t count_hits(const std::vector<vs::SearchResult> &res,
+                       const std::unordered_set<std::uint32_t> &truth) {
+    return static_cast<std::size_t>(std::ranges::count_if(
+        res, [&truth](const vs::SearchResult &item) { return truth.contains(item.id); }));
+}
+
+int run_benchmark(const std::string &index_path, std::uint32_t num_queries, std::uint32_t top_k,
+                  const std::vector<std::uint32_t> &nprobes, std::uint32_t seed) {
+    auto t_open0 = std::chrono::steady_clock::now();
+    auto idx_res = vs::MappedIvfIndex::open(index_path);
+    auto t_open1 = std::chrono::steady_clock::now();
+    if (!idx_res) {
+        std::cerr << "Open error: " << idx_res.error() << "\n";
+        return 1;
+    }
+
+    const auto &hdr = idx_res->header();
+    if (hdr.num_vectors == 0 || num_queries == 0) {
+        std::cerr << "Error: empty index or zero queries\n";
+        return 1;
+    }
+
+    auto open_us = std::chrono::duration_cast<std::chrono::microseconds>(t_open1 - t_open0).count();
+    auto queries = sample_queries(*idx_res, num_queries, seed);
+
+    // Brute-force baseline
+    std::vector<std::unordered_set<std::uint32_t>> truth(num_queries);
+    auto t_bf0 = std::chrono::steady_clock::now();
+    for (std::uint32_t i = 0; i < num_queries; ++i) {
+        auto res = idx_res->search_exact_auto(queries[i], top_k);
+        if (!res) {
+            std::cerr << "Search error: " << res.error() << "\n";
+            return 1;
+        }
+        for (const auto &item : *res) {
+            truth[i].insert(item.id);
+        }
+    }
+    auto t_bf1 = std::chrono::steady_clock::now();
+    double bf_avg_us =
+        static_cast<double>(
+            std::chrono::duration_cast<std::chrono::microseconds>(t_bf1 - t_bf0).count()) /
+        static_cast<double>(num_queries);
+
+    std::cout << "Index: " << hdr.num_vectors << " vectors, dim=" << hdr.dim
+              << ", clusters=" << hdr.num_clusters << " (mmap: " << open_us << " us)\n"
+              << "Benchmark: " << num_queries << " queries, top-k=" << top_k << "\n\n"
+              << std::left << std::setw(16) << "method" << std::right << std::setw(10) << "avg_us"
+              << std::setw(10) << "speedup" << std::setw(12) << ("recall@" + std::to_string(top_k))
+              << "\n"
+              << std::fixed << std::setprecision(1) << std::left << std::setw(16) << "brute-force"
+              << std::right << std::setw(10) << bf_avg_us << std::setw(9) << std::setprecision(2)
+              << 1.0 << "x" << std::setw(11) << std::setprecision(1) << 100.0 << "%\n";
+
+    for (std::uint32_t nprobe : nprobes) {
+        if (nprobe == 0 || nprobe > hdr.num_clusters) {
+            continue;
+        }
+
+        std::size_t hits = 0;
+        std::size_t total = 0;
+        auto t_ivf0 = std::chrono::steady_clock::now();
+        for (std::uint32_t i = 0; i < num_queries; ++i) {
+            auto res = idx_res->search_auto(queries[i], top_k, nprobe);
+            if (!res) {
+                std::cerr << "Search error: " << res.error() << "\n";
+                return 1;
+            }
+            hits += count_hits(*res, truth[i]);
+            total += truth[i].size();
+        }
+        auto t_ivf1 = std::chrono::steady_clock::now();
+
+        double ivf_avg_us =
+            static_cast<double>(
+                std::chrono::duration_cast<std::chrono::microseconds>(t_ivf1 - t_ivf0).count()) /
+            static_cast<double>(num_queries);
+        double speedup = (ivf_avg_us > 0.0) ? (bf_avg_us / ivf_avg_us) : 0.0;
+        double recall =
+            (total > 0) ? (100.0 * static_cast<double>(hits) / static_cast<double>(total)) : 0.0;
+
+        std::string label = "ivf (p=" + std::to_string(nprobe) + ")";
+        std::cout << std::left << std::setw(16) << label << std::right << std::setw(10)
+                  << std::setprecision(1) << ivf_avg_us << std::setw(9) << std::setprecision(2)
+                  << speedup << "x" << std::setw(11) << std::setprecision(1) << recall << "%\n";
+    }
+
+    return 0;
 }
 
 } // namespace
@@ -71,6 +181,20 @@ int main(int argc, char **argv) {
     query_cmd->add_option("-p,--nprobe", query_nprobe, "Clusters to probe (default: 3)");
     query_cmd->add_option("-m,--metric", query_metric, "Metric: auto, l2 or cosine (default: auto)")
         ->check(CLI::IsMember({"auto", "l2", "cosine"}));
+
+    auto *bench_cmd =
+        app.add_subcommand("benchmark", "Compare IVF search vs brute-force (speedup and Recall@K)");
+    std::string bench_idx;
+    std::uint32_t bench_queries = 100;
+    std::uint32_t bench_k = 10;
+    std::uint32_t bench_seed = 123;
+    std::vector<std::uint32_t> bench_nprobes = {1, 2, 4, 8};
+    bench_cmd->add_option("-i,--index", bench_idx, "Index file path")->required();
+    bench_cmd->add_option("-n,--queries", bench_queries, "Number of queries (default: 100)");
+    bench_cmd->add_option("-k,--top-k", bench_k, "Top-K neighbors (default: 10)");
+    bench_cmd->add_option("-p,--nprobes", bench_nprobes,
+                          "nprobe values to test (default: 1 2 4 8)");
+    bench_cmd->add_option("--seed", bench_seed, "Random seed for query sampling (default: 123)");
 
     CLI11_PARSE(app, argc, argv);
 
@@ -148,6 +272,8 @@ int main(int argc, char **argv) {
             std::cout << "  #" << (i + 1) << "  id=" << (*search_res)[i].id
                       << "  dist=" << (*search_res)[i].distance << "\n";
         }
+    } else if (*bench_cmd) {
+        return run_benchmark(bench_idx, bench_queries, bench_k, bench_nprobes, bench_seed);
     }
 
     return 0;

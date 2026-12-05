@@ -65,6 +65,10 @@ class MappedIvfIndex {
         return {vectors_.data() + vec_idx * header_->dim, header_->dim};
     }
 
+    std::span<const float> raw_vector(std::size_t pos) const noexcept {
+        return {vectors_.data() + pos * header_->dim, header_->dim};
+    }
+
     template <DistanceMetric Metric>
     std::expected<std::vector<SearchResult>, std::string>
     search(std::span<const float> query, std::uint32_t top_k, std::uint32_t nprobe,
@@ -109,6 +113,33 @@ class MappedIvfIndex {
 
     std::expected<std::vector<SearchResult>, std::string>
     search_auto(std::span<const float> query, std::uint32_t top_k, std::uint32_t nprobe) const;
+
+    template <DistanceMetric Metric>
+    std::expected<std::vector<SearchResult>, std::string>
+    search_exact(std::span<const float> query, std::uint32_t top_k, Metric metric = {}) const {
+        if (query.size() != header_->dim) {
+            return std::unexpected("Query dimension mismatch");
+        }
+        if (top_k == 0 || header_->num_vectors == 0) {
+            return std::vector<SearchResult>{};
+        }
+
+        std::vector<SearchResult> candidates;
+        candidates.reserve(header_->num_vectors);
+        for (std::size_t i = 0; i < header_->num_vectors; ++i) {
+            candidates.push_back({ids_[i], metric(query, raw_vector(i))});
+        }
+
+        std::size_t k = std::min<std::size_t>(top_k, candidates.size());
+        std::ranges::partial_sort(
+            candidates, candidates.begin() + static_cast<std::ptrdiff_t>(k),
+            [](const SearchResult &a, const SearchResult &b) { return a.distance < b.distance; });
+        candidates.resize(k);
+        return candidates;
+    }
+
+    std::expected<std::vector<SearchResult>, std::string>
+    search_exact_auto(std::span<const float> query, std::uint32_t top_k) const;
 
   private:
     boost::interprocess::file_mapping mapping_;

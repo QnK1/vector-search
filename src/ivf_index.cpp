@@ -143,4 +143,12 @@ MappedIvfIndex::search_auto(std::span<const float> query, std::uint32_t top_k,
     return search(query, top_k, nprobe, L2Metric{});
 }
 
+std::expected<std::vector<SearchResult>, std::string>
+MappedIvfIndex::search_exact_auto(std::span<const float> query, std::uint32_t top_k) const {
+    if (header_->metric_type == static_cast<std::uint32_t>(MetricType::Cosine)) {
+        return search_exact(query, top_k, CosineMetric{});
+    }
+    return search_exact(query, top_k, L2Metric{});
+}
+
 } // namespace vs

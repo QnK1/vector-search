@@ -79,3 +79,28 @@ TEST(IvfIndexTest, HandlesInvalidDimensionAndMissingFile) {
 
     std::filesystem::remove(idx_path);
 }
+
+TEST(IvfIndexTest, ExactSearchMatchesFullProbe) {
+    auto ds = vs::generate_synthetic(150, 6, 4, 99);
+    std::filesystem::path idx_path = std::filesystem::temp_directory_path() / "test_ivf_exact.bin";
+    ASSERT_TRUE(vs::build_ivf_index(ds, idx_path, 4, vs::MetricType::Cosine, 20).has_value());
+
+    {
+        auto mapped = vs::MappedIvfIndex::open(idx_path);
+        ASSERT_TRUE(mapped.has_value());
+
+        auto query = ds.row(10);
+        auto exact = mapped->search_exact_auto(query, 5);
+        auto full_ivf = mapped->search_auto(query, 5, 4);
+        ASSERT_TRUE(exact.has_value());
+        ASSERT_TRUE(full_ivf.has_value());
+        ASSERT_EQ(exact->size(), full_ivf->size());
+
+        for (std::size_t i = 0; i < exact->size(); ++i) {
+            EXPECT_EQ((*exact)[i].id, (*full_ivf)[i].id);
+            EXPECT_NEAR((*exact)[i].distance, (*full_ivf)[i].distance, 1e-5f);
+        }
+    }
+
+    std::filesystem::remove(idx_path);
+}
