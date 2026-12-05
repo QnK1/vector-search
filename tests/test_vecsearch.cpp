@@ -1,3 +1,4 @@
+#include "benchmark.hpp"
 #include "dataset.hpp"
 #include "ivf_index.hpp"
 #include "kmeans.hpp"
@@ -100,6 +101,25 @@ TEST(IvfIndexTest, ExactSearchMatchesFullProbe) {
             EXPECT_EQ((*exact)[i].id, (*full_ivf)[i].id);
             EXPECT_NEAR((*exact)[i].distance, (*full_ivf)[i].distance, 1e-5f);
         }
+    }
+
+    std::filesystem::remove(idx_path);
+}
+
+TEST(BenchmarkTest, FullProbeHasPerfectRecall) {
+    auto ds = vs::generate_synthetic(100, 4, 4, 55);
+    std::filesystem::path idx_path = std::filesystem::temp_directory_path() / "test_ivf_bench.bin";
+    ASSERT_TRUE(vs::build_ivf_index(ds, idx_path, 4, vs::MetricType::L2, 20).has_value());
+
+    {
+        auto mapped = vs::MappedIvfIndex::open(idx_path);
+        ASSERT_TRUE(mapped.has_value());
+
+        auto rep = vs::run_benchmark(*mapped, 20, 5, {1, 4}, 7);
+        ASSERT_TRUE(rep.has_value()) << rep.error();
+        ASSERT_EQ(rep->ivf_runs.size(), 2u);
+        EXPECT_EQ(rep->ivf_runs[1].nprobe, 4u);
+        EXPECT_NEAR(rep->ivf_runs[1].recall, 100.0, 1e-6);
     }
 
     std::filesystem::remove(idx_path);

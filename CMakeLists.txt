@@ -47,6 +47,7 @@ endforeach()
 add_library(vecsearch
     src/dataset.cpp
     src/ivf_index.cpp
+    src/benchmark.cpp
 )
 target_include_directories(vecsearch PUBLIC include)
 target_link_libraries(vecsearch PUBLIC boost_interprocess_headers)
