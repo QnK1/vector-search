@@ -8,8 +8,8 @@ namespace vs {
 
 namespace {
 
-std::vector<std::vector<float>> sample_queries(const MappedIvfIndex &index, std::uint32_t count,
-                                               std::uint32_t seed) {
+std::vector<std::vector<float>> sample_queries(
+    const MappedIvfIndex &index, std::uint32_t count, std::uint32_t seed) {
     const auto &hdr = index.header();
     std::mt19937 rng(seed);
     std::uniform_int_distribution<std::uint32_t> idx_dist(0, hdr.num_vectors - 1);
@@ -25,17 +25,17 @@ std::vector<std::vector<float>> sample_queries(const MappedIvfIndex &index, std:
     return queries;
 }
 
-std::size_t count_hits(const std::vector<SearchResult> &res,
-                       const std::unordered_set<std::uint32_t> &truth) {
+std::size_t count_hits(
+    const std::vector<SearchResult> &res, const std::unordered_set<std::uint32_t> &truth) {
     return static_cast<std::size_t>(std::ranges::count_if(
         res, [&truth](const SearchResult &item) { return truth.contains(item.id); }));
 }
 
 } // namespace
 
-std::expected<BenchmarkReport, std::string>
-run_benchmark(const MappedIvfIndex &index, std::uint32_t num_queries, std::uint32_t top_k,
-              const std::vector<std::uint32_t> &nprobes, std::uint32_t seed) {
+std::expected<BenchmarkReport, std::string> run_benchmark(const MappedIvfIndex &index,
+    std::uint32_t num_queries, std::uint32_t top_k, const std::vector<std::uint32_t> &nprobes,
+    std::uint32_t seed) {
     const auto &hdr = index.header();
     if (hdr.num_vectors == 0 || num_queries == 0) {
         return std::unexpected("Empty index or zero queries");

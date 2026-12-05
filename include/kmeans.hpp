@@ -17,8 +17,8 @@ struct KMeansResult {
 };
 
 template <DistanceMetric Metric = L2Metric>
-KMeansResult fit_kmeans(const Dataset &ds, std::uint32_t k, std::uint32_t max_iters = 25,
-                        Metric metric = {}) {
+KMeansResult fit_kmeans(
+    const Dataset &ds, std::uint32_t k, std::uint32_t max_iters = 25, Metric metric = {}) {
     KMeansResult res;
     if (ds.count == 0 || ds.dim == 0 || k == 0) {
         return res;

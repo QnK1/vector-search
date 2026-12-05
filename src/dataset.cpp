@@ -71,8 +71,8 @@ std::expected<void, std::string> save_csv(const std::filesystem::path &path, con
     return {};
 }
 
-Dataset generate_synthetic(std::uint32_t count, std::uint32_t dim, std::uint32_t clusters,
-                           std::uint32_t seed) {
+Dataset generate_synthetic(
+    std::uint32_t count, std::uint32_t dim, std::uint32_t clusters, std::uint32_t seed) {
     Dataset ds;
     ds.count = count;
     ds.dim = dim;

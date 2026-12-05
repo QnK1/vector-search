@@ -37,14 +37,12 @@ struct SearchResult {
 };
 
 std::expected<void, std::string> build_ivf_index(const Dataset &ds,
-                                                 const std::filesystem::path &index_path,
-                                                 std::uint32_t num_clusters,
-                                                 MetricType metric_type = MetricType::L2,
-                                                 std::uint32_t max_iters = 25);
+    const std::filesystem::path &index_path, std::uint32_t num_clusters,
+    MetricType metric_type = MetricType::L2, std::uint32_t max_iters = 25);
 
 // Memory-mapped IVF index (read-only)
 class MappedIvfIndex {
-  public:
+public:
     static std::expected<MappedIvfIndex, std::string> open(const std::filesystem::path &path);
 
     const IndexHeader &header() const noexcept { return *header_; }
@@ -58,8 +56,8 @@ class MappedIvfIndex {
         return {ids_.data() + meta.offset, meta.count};
     }
 
-    std::span<const float> cluster_vector(std::size_t cluster_id,
-                                          std::size_t pos_in_cluster) const noexcept {
+    std::span<const float> cluster_vector(
+        std::size_t cluster_id, std::size_t pos_in_cluster) const noexcept {
         const auto &meta = lists_[cluster_id];
         std::size_t vec_idx = meta.offset + pos_in_cluster;
         return {vectors_.data() + vec_idx * header_->dim, header_->dim};
@@ -70,9 +68,8 @@ class MappedIvfIndex {
     }
 
     template <DistanceMetric Metric>
-    std::expected<std::vector<SearchResult>, std::string>
-    search(std::span<const float> query, std::uint32_t top_k, std::uint32_t nprobe,
-           Metric metric = {}) const {
+    std::expected<std::vector<SearchResult>, std::string> search(std::span<const float> query,
+        std::uint32_t top_k, std::uint32_t nprobe, Metric metric = {}) const {
         if (query.size() != header_->dim) {
             return std::unexpected("Query dimension mismatch");
         }
@@ -87,8 +84,7 @@ class MappedIvfIndex {
         for (std::uint32_t c = 0; c < header_->num_clusters; ++c) {
             cluster_dists[c] = {c, metric(query, centroid(c))};
         }
-        std::ranges::partial_sort(
-            cluster_dists, cluster_dists.begin() + nprobe,
+        std::ranges::partial_sort(cluster_dists, cluster_dists.begin() + nprobe,
             [](const SearchResult &a, const SearchResult &b) { return a.distance < b.distance; });
 
         // Scan inverted lists of selected clusters
@@ -104,19 +100,18 @@ class MappedIvfIndex {
 
         // Keep top_k results
         std::size_t k = std::min<std::size_t>(top_k, candidates.size());
-        std::ranges::partial_sort(
-            candidates, candidates.begin() + static_cast<std::ptrdiff_t>(k),
+        std::ranges::partial_sort(candidates, candidates.begin() + static_cast<std::ptrdiff_t>(k),
             [](const SearchResult &a, const SearchResult &b) { return a.distance < b.distance; });
         candidates.resize(k);
         return candidates;
     }
 
-    std::expected<std::vector<SearchResult>, std::string>
-    search_auto(std::span<const float> query, std::uint32_t top_k, std::uint32_t nprobe) const;
+    std::expected<std::vector<SearchResult>, std::string> search_auto(
+        std::span<const float> query, std::uint32_t top_k, std::uint32_t nprobe) const;
 
     template <DistanceMetric Metric>
-    std::expected<std::vector<SearchResult>, std::string>
-    search_exact(std::span<const float> query, std::uint32_t top_k, Metric metric = {}) const {
+    std::expected<std::vector<SearchResult>, std::string> search_exact(
+        std::span<const float> query, std::uint32_t top_k, Metric metric = {}) const {
         if (query.size() != header_->dim) {
             return std::unexpected("Query dimension mismatch");
         }
@@ -131,17 +126,16 @@ class MappedIvfIndex {
         }
 
         std::size_t k = std::min<std::size_t>(top_k, candidates.size());
-        std::ranges::partial_sort(
-            candidates, candidates.begin() + static_cast<std::ptrdiff_t>(k),
+        std::ranges::partial_sort(candidates, candidates.begin() + static_cast<std::ptrdiff_t>(k),
             [](const SearchResult &a, const SearchResult &b) { return a.distance < b.distance; });
         candidates.resize(k);
         return candidates;
     }
 
-    std::expected<std::vector<SearchResult>, std::string>
-    search_exact_auto(std::span<const float> query, std::uint32_t top_k) const;
+    std::expected<std::vector<SearchResult>, std::string> search_exact_auto(
+        std::span<const float> query, std::uint32_t top_k) const;
 
-  private:
+private:
     boost::interprocess::file_mapping mapping_;
     boost::interprocess::mapped_region region_;
 

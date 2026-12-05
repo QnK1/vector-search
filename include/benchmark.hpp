@@ -22,8 +22,8 @@ struct BenchmarkReport {
     std::vector<ProbeStats> ivf_runs;
 };
 
-std::expected<BenchmarkReport, std::string>
-run_benchmark(const MappedIvfIndex &index, std::uint32_t num_queries, std::uint32_t top_k,
-              const std::vector<std::uint32_t> &nprobes, std::uint32_t seed = 123);
+std::expected<BenchmarkReport, std::string> run_benchmark(const MappedIvfIndex &index,
+    std::uint32_t num_queries, std::uint32_t top_k, const std::vector<std::uint32_t> &nprobes,
+    std::uint32_t seed = 123);
 
 } // namespace vs
